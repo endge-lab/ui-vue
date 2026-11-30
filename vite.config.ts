@@ -20,6 +20,7 @@ export default defineConfig({
         '@raphy-js/raph',
         '@nova-lab/core',
         '@nova-lab/timeline',
+        '@nova-lab/timeline/marker-label',
         'vue',
       ],
       output: {

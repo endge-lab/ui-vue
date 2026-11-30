@@ -2,9 +2,11 @@ import type { RComponentSFC_IR_ElementNode } from '@endge/core'
 import type { TimelineChartMountConfig, TimelineGroupColumnInput, TimelineGroupInput } from '@nova-lab/timeline'
 
 import type { SFCVueRenderContext } from '@/services/render/sfc/sfc-vue-render.type'
+import { compileComponentSFCExpression } from '@endge/core'
 import { evaluateSFCValue, readSFCObjectPath } from '@/ui/render/sfc/SFCRender_Evaluator'
 
 export interface TimelineViewportRange { start: number, end: number }
+type TimelineTimeRange = NonNullable<NonNullable<TimelineChartMountConfig['options']>['timeRange']>
 let generatedId = 0
 export function nextTimelineId(): string {
   return `endge-sfc-timeline-${++generatedId}`
@@ -39,6 +41,21 @@ export function inferTimelineRange(data: NonNullable<TimelineChartMountConfig['d
   }
   const padding = Math.max(60_000, (end - start) * 0.05)
   return { start: start - padding, end: end + padding, min: start - padding * 10, max: end + padding * 10 }
+}
+
+export function expandTimelinePreviewRange(range: TimelineTimeRange, duration: number, fallbackTime: number): TimelineTimeRange {
+  const min = range.min ?? range.start ?? range.max ?? range.end ?? fallbackTime
+  const max = range.max ?? range.end ?? min
+  const dateLimit = 8.64e15
+  if (!Number.isFinite(duration) || duration > 2 * dateLimit || min < -dateLimit || max > dateLimit
+    || !Number.isFinite(min) || !Number.isFinite(max) || max < min || duration <= max - min) {
+    return range
+  }
+
+  // Pad around the existing bounds and keep the initial visible window.
+  const extra = duration - (max - min)
+  const nextMin = Math.max(-dateLimit, Math.min(min - Math.floor(extra / 2), dateLimit - duration))
+  return { ...range, min: nextMin, max: nextMin + duration }
 }
 
 export function readTimelineRange(value: unknown): TimelineViewportRange | undefined {
@@ -91,7 +108,10 @@ export function readTimelineColumnNodes(
   context: SFCVueRenderContext,
 ): TimelineGroupColumnInput[] {
   return readTimelineColumns(nodes.map((node) => {
-    const { value, ...header } = node.props
+    const { value, paused, ...header } = node.props
+    if (evaluateSFCValue(paused, context) === true) {
+      return { id: evaluateSFCValue(header.id, context), paused: true }
+    }
     const descriptor = Object.fromEntries(Object.entries(header).map(([key, binding]) => [key, evaluateSFCValue(binding, context)]))
     return value
       ? {
@@ -102,22 +122,55 @@ export function readTimelineColumnNodes(
   }))
 }
 
+export function readDeclaredTimelineColumns(
+  columns: readonly Record<string, unknown>[],
+  context: () => SFCVueRenderContext | undefined,
+): TimelineGroupColumnInput[] {
+  const scope = context()
+  const compile = (source: string) => compileComponentSFCExpression(source, {
+    props: Object.keys(scope?.props ?? {}),
+    locals: [...Object.keys(scope?.locals ?? {}), '$group'],
+  }).value
+  return readTimelineColumns(columns.map((column) => {
+    if (column.paused === true) {
+      return column
+    }
+    const title = typeof column.titleExpression === 'string' ? compile(column.titleExpression) : undefined
+    const value = typeof column.valueExpression === 'string' ? compile(column.valueExpression) : undefined
+    return {
+      ...column,
+      ...(title && scope ? { title: evaluateSFCValue(title, scope) } : {}),
+      ...(value
+        ? {
+            value: ($group: TimelineGroupInput) => {
+              const current = context()
+              return current ? evaluateSFCValue(value, { ...current, locals: { ...current.locals, $group } }) : undefined
+            },
+          }
+        : {}),
+    }
+  }))
+}
+
 export function readTimelineColumns(input: unknown): TimelineGroupColumnInput[] {
   if (!Array.isArray(input)) {
     throw new TypeError('Timeline columns должны быть массивом.')
   }
   const ids = new Set<string>()
-  return input.map((column: unknown) => {
+  return input.flatMap<TimelineGroupColumnInput>((column: unknown) => {
     if (!isTimelineRecord(column) || typeof column.id !== 'string' || !column.id.trim()
       || ids.has(column.id)) {
       throw new Error('Колонке Timeline нужен уникальный key или id.')
+    }
+    ids.add(column.id)
+    if (column.paused === true) {
+      return []
     }
     const field = typeof column.field === 'string' ? column.field.trim() : ''
     const expression = typeof column.value === 'function' ? column.value as (group: TimelineGroupInput) => unknown : undefined
     if (!field && !expression) {
       throw new Error('Колонке Timeline нужен путь field или выражение :value.')
     }
-    ids.add(column.id)
     const value = expression ?? ((group: TimelineGroupInput) => {
       const record = group as unknown as Record<string, unknown>
       if (Object.hasOwn(record, field)) {
@@ -126,17 +179,18 @@ export function readTimelineColumns(input: unknown): TimelineGroupColumnInput[] 
       const nested = readSFCObjectPath(field, record)
       return nested === record ? undefined : nested
     })
-    return {
+    return [{
       id: column.id,
       title: typeof column.title === 'string' ? column.title : field || column.id,
       width: timelinePixels(column.width, 160),
       sortable: column.sortable === true,
+      ...(isTimelineRecord(column.presentation) ? { presentation: column.presentation } : {}),
       data: group => String(value(group) ?? ''),
       value: (group) => {
         const raw = value(group)
         return typeof raw === 'number' || typeof raw === 'boolean' || typeof raw === 'string' ? raw : null
       },
-    }
+    }]
   })
 }
 

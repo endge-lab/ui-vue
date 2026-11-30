@@ -85,6 +85,7 @@ export const SFCRender_Table: SFCVueRenderFunction = SFCRender_Base((input) => {
       nodeId: input.node.id,
       tableRef: normalizeOptionalText(input.props.ref ?? input.attrs.ref),
       tableId,
+      tableStateScope: !tableId || input.context.componentStack.length > 1 || input.context.iteration ? input.context.consumerScope : undefined,
       eventBoundary: input.context.eventBoundary,
       eventBindings: input.node.events ?? [],
       selectionMode: normalizeSelectionMode(input.props['selection-mode'] ?? input.props.selectionMode),

@@ -1,10 +1,12 @@
 import type { ModuleArtifact, ScopedModuleContext } from '@endge/core'
 import type { VueModuleHost } from '@/services/modules/vue-module'
 import type { TimelinePresetEntry } from '@/ui/timeline/timeline-presets'
-import { createDefaultEndgeConfiguration, createLocalModuleLoader, Endge, EndgeModule, RuntimeScope } from '@endge/core'
+import { createDefaultEndgeConfiguration, createLocalModuleLoader, createTimelineRecipeLayout, Endge, EndgeModule, RuntimeScope } from '@endge/core'
+import { NovaAssets } from '@nova-lab/core'
 import { expect, it, vi } from 'vitest'
 import { createVueModuleArtifact, registerScopedTimelinePreset, registerScopedVueRenderer, VUE_MODULE_RENDERERS, VUE_MODULE_TIMELINE_PRESETS } from '@/services/modules/vue-module'
 import { listTimelinePresets, registerTimelinePreset, resolveTimelinePreset, resolveTimelinePresetContribution } from '@/ui/timeline/timeline-presets'
+import { compileTimelinePresetRecipe, createTimelineRecipeProfiles, createTimelineTaskRenderRecipe } from '@/ui/timeline/timeline-task-recipes'
 
 it('resolves a module renderer and Timeline provider in the owning scope', async () => {
   const first = { identity: 'module-fixture', version: '1.0.0' }
@@ -104,4 +106,65 @@ it('exposes only checked workspace presets and removes their module when deselec
     current.mockRestore()
     resolved.mockRestore()
   }
+})
+
+it('combines a versioned JSON addition with a JavaScript preset and registers standalone JSON', async () => {
+  const reference = { identity: 'hybrid-timeline', version: '2.0.0' }
+  const manifest = {
+    ...reference,
+    formatVersion: 2 as const,
+    hostApi: 1 as const,
+    moduleCode: true,
+    contributes: { timelinePresets: [{ name: 'original' }, { name: 'standalone' }] },
+  }
+  const configure = vi.fn(() => ({ height: 160 }))
+  const reset = vi.fn()
+  const artifact = createVueModuleArtifact({
+    default: () => new class extends EndgeModule<ScopedModuleContext> {
+      override setup(ctx: ScopedModuleContext) {
+        registerScopedTimelinePreset(ctx, { name: 'original', fields: {} }, { configure })
+      }
+
+      override reset() { reset() }
+    }(),
+  }, {} as VueModuleHost, undefined, manifest, [
+    { name: 'original', options: { timezone: 'UTC' } },
+    { name: 'standalone', options: { timezone: 'Europe/Moscow' } },
+  ])
+  const modules = Endge.runtime.modules
+  modules.setup(createLocalModuleLoader([{ reference, artifact }]))
+  const scope: RuntimeScope = new RuntimeScope({ id: 'hybrid', path: 'hybrid', hooks: { activate: () => modules.attach(scope, 'visual', reference) } })
+  try {
+    await scope.activate()
+    const original = resolveTimelinePresetContribution(scope, 'original')?.value
+    expect(original?.provider?.configure).toBe(configure)
+    expect(original?.definition?.options?.timezone).toBe('UTC')
+    expect(resolveTimelinePresetContribution(scope, 'standalone')?.value.definition?.options?.timezone).toBe('Europe/Moscow')
+  }
+  finally {
+    await scope.dispose()
+    modules.setup(undefined)
+  }
+  expect(reset).toHaveBeenCalledTimes(1)
+})
+
+it('replaces rendering by profile ID while preserving the selector and skipping paused recipes', () => {
+  const recipe = createTimelineRecipeLayout()
+  const original = { recipe: createTimelineTaskRenderRecipe(recipe) }
+  const other = { recipe: createTimelineTaskRenderRecipe(recipe) }
+  const base = {
+    taskProfiles: {
+      defaultProfileId: 'other',
+      profiles: { break: original, other },
+      resolveProfile: () => 'break',
+    },
+  }
+  const paused = compileTimelinePresetRecipe({ id: 'paused', kind: 'task', paused: true, recipe }, [], [])
+  const replace = compileTimelinePresetRecipe({ id: 'break', recipe }, [], [])
+  const result = createTimelineRecipeProfiles(base, {}, [paused], () => ({ data: {} }), NovaAssets, 'fixture', [replace])!
+  expect(Object.keys(result.taskProfiles.profiles)).toEqual(['break', 'other'])
+  expect(result.taskProfiles.profiles.break).toMatchObject({ recipe: expect.any(Object) })
+  expect(result.taskProfiles.profiles.break.recipe).not.toBe(original.recipe)
+  expect(result.taskProfiles.profiles.other).toBe(other)
+  expect(typeof result.select === 'function' && result.select({ id: 'sample', groupId: 'group', kind: 'task', startTime: 0, endTime: 1 })).toBe('break')
 })

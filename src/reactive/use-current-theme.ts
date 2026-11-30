@@ -5,10 +5,14 @@ import { onScopeDispose, ref } from 'vue'
 // Каталог и default theme принадлежат активному workspace.
 export function useCurrentTheme() {
   const context = Endge.context
-  const current = ref<string>(context.currentTheme)
+  const readTheme = () => Endge.state === 'idle' ? null : context.serialize().theme
+  const current = ref(readTheme())
 
   const off = context.subscribe(() => {
-    current.value = context.currentTheme
+    const theme = readTheme()
+    if (theme !== null) {
+      current.value = theme
+    }
   })
   onScopeDispose(off)
 

@@ -1,7 +1,7 @@
-import type { ModuleTimelinePresetDescriptor, ModuleTimelinePresetReference, RuntimeScope, TimelineRecipeLayout } from '@endge/core'
+import type { ModuleReference, ModuleTimelinePresetDescriptor, ModuleTimelinePresetReference, RuntimeScope, TimelinePresetDefinition, TimelineRecipeLayout, TimelineRecipeTarget } from '@endge/core'
 import type { TimelineChartHandle, TimelineChartMountConfig } from '@nova-lab/timeline'
 
-import { Endge, workspaceModuleAttachment } from '@endge/core'
+import { Endge, timelinePresetManagedPaths, validateTimelinePresetManagedPaths, workspaceModuleAttachment } from '@endge/core'
 import { VUE_MODULE_TIMELINE_PRESETS } from '@/services/modules/vue-module'
 
 interface TimelinePresetFieldBase {
@@ -27,13 +27,15 @@ export interface TimelinePresetContext {
 export interface TimelinePresetEditableRecipe {
   name?: string
   kind?: string
+  target?: TimelineRecipeTarget
   when?: string
   recipe: TimelineRecipeLayout
 }
 
 export interface TimelinePresetProvider {
-  // Optional Source templates keyed by the IDs returned in configure().taskProfiles.
+  // Optional Source templates keyed by the IDs returned in configure().taskProfiles or configure().visualProfiles.backgroundProfiles.
   editableRecipes?: Readonly<Record<string, TimelinePresetEditableRecipe>>
+  columnHeaders?: Readonly<Record<string, NonNullable<NonNullable<TimelineChartMountConfig['visuals']>['groupColumnHeader']>>>
   configure?: (context: TimelinePresetContext) => Partial<Omit<TimelineChartMountConfig, 'id'>>
   mounted?: (chart: TimelineChartHandle, context: TimelinePresetContext) => void | (() => void)
 }
@@ -41,6 +43,7 @@ export interface TimelinePresetProvider {
 export interface TimelinePresetEntry {
   descriptor: TimelinePresetDescriptor
   provider?: TimelinePresetProvider
+  definition?: TimelinePresetDefinition
 }
 
 const presets = new Map<string, TimelinePresetEntry>()
@@ -51,6 +54,7 @@ export function registerTimelinePreset(descriptor: TimelinePresetDescriptor, pro
   if (!name.trim() || presets.has(name)) {
     throw new Error(`Preset Timeline "${name}" уже зарегистрирован или не имеет имени.`)
   }
+  validateTimelinePresetManagedPaths(descriptor.managed)
   const entry = { descriptor: structuredClone(descriptor), provider }
   presets.set(name, entry)
   return () => {
@@ -76,15 +80,19 @@ export function listTimelinePresets(scope?: RuntimeScope | null): TimelinePreset
 export function resolveTimelinePresetContribution(
   scope: RuntimeScope | null,
   name: string,
-): { value: TimelinePresetEntry, visualToken?: string } | undefined {
+  workspaceOnly = false,
+): { value: TimelinePresetEntry, visualToken?: string, reference?: Readonly<ModuleReference> } | undefined {
   const workspaceScope = Endge.runtime.workspaceModuleScope
-  const local = Endge.runtime.modules.resolve<TimelinePresetEntry>(scope, VUE_MODULE_TIMELINE_PRESETS, name, workspaceScope)
+  const local = workspaceOnly ? undefined : Endge.runtime.modules.resolve<TimelinePresetEntry>(scope, VUE_MODULE_TIMELINE_PRESETS, name, workspaceScope)
   if (local) {
     return local
   }
   const reference = workspaceTimelinePresets().find(preset => preset.name === name)
-  return reference && (resolveWorkspaceTimelinePreset(workspaceScope, reference)
-    ?? { value: { descriptor: { name, fields: {} } } })
+  if (reference) {
+    return resolveWorkspaceTimelinePreset(workspaceScope, reference) ?? { value: { descriptor: { name, fields: {} } }, reference }
+  }
+  const global = workspaceOnly ? undefined : presets.get(name)
+  return global ? { value: global } : undefined
 }
 
 function workspaceTimelinePresets(): readonly ModuleTimelinePresetReference[] {
@@ -102,7 +110,25 @@ function resolveWorkspaceTimelinePreset(scope: RuntimeScope | null, reference: M
   )
 }
 
-export function resolveTimelinePreset(name: unknown, settings: unknown, entry?: TimelinePresetEntry) {
+function validPresetField(field: TimelinePresetField, value: unknown): boolean {
+  if (field.type === 'number') {
+    return typeof value === 'number' && Number.isFinite(value)
+  }
+  if (field.type === 'boolean') {
+    return typeof value === 'boolean'
+  }
+  return typeof value === 'string' && (!field.values || field.values.includes(value))
+}
+
+export function compatibleTimelinePresetSettings(
+  descriptor: TimelinePresetDescriptor | undefined,
+  stored: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(descriptor?.fields ?? {}).flatMap(([key, field]) =>
+    validPresetField(field, stored[key]) ? [[key, stored[key]]] : []))
+}
+
+export function resolveTimelinePreset(name: unknown, settings: unknown, entry?: TimelinePresetEntry, stored?: Record<string, unknown>) {
   if (name == null || name === '') {
     if (settings != null && Object.keys(settings).length) {
       throw new Error('Укажите пресет Timeline для settings.')
@@ -116,7 +142,7 @@ export function resolveTimelinePreset(name: unknown, settings: unknown, entry?: 
   if (settings != null && (typeof settings !== 'object' || Array.isArray(settings))) {
     throw new TypeError('Настройки пресета Timeline должны быть объектом.')
   }
-  const authored = (settings ?? {}) as Record<string, unknown>
+  const authored = stored ? compatibleTimelinePresetSettings(preset.descriptor, stored) : (settings ?? {}) as Record<string, unknown>
   const fields = preset.descriptor.fields
   for (const key of Object.keys(authored)) {
     if (!Object.hasOwn(fields, key)) {
@@ -125,17 +151,11 @@ export function resolveTimelinePreset(name: unknown, settings: unknown, entry?: 
   }
   const values = Object.fromEntries(Object.entries(fields).map(([key, field]) => {
     const value = authored[key] ?? field.default
-    const valid = value === undefined || (
-      field.type === 'number'
-        ? typeof value === 'number' && Number.isFinite(value)
-        : field.type === 'boolean'
-          ? typeof value === 'boolean'
-          : typeof value === 'string' && (!field.values || field.values.includes(value))
-    )
-    if (!valid) {
+    if (value !== undefined && !validPresetField(field, value)) {
       throw new Error(`Некорректное значение параметра Timeline: ${key}.`)
     }
     return [key, value]
   }))
-  return { provider: preset.provider, compact: preset.descriptor.compact === true, settings: Object.freeze(values) }
+  validateTimelinePresetManagedPaths(preset.descriptor.managed)
+  return { provider: preset.provider, definition: preset.definition, managed: timelinePresetManagedPaths(preset.definition, preset.descriptor.managed), compact: preset.descriptor.compact === true, settings: Object.freeze(values) }
 }

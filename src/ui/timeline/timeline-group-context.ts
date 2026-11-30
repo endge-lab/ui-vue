@@ -14,4 +14,13 @@ export interface TimelineGroupContext {
 }
 
 export const timelineGroupKey: InjectionKey<TimelineGroupContext> = Symbol('TimelineGroup')
+export const timelinePreviewInteractionKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('TimelinePreviewInteraction')
 export const timelinePreviewGroupsHiddenKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('TimelinePreviewGroupsHidden')
+
+export interface TimelinePreviewSelection {
+  id: string
+  kind: 'task' | 'summary' | 'background' | 'group' | 'point' | 'link'
+}
+
+export const timelinePreviewSelectionKey: InjectionKey<(chartKey: string, selection?: TimelinePreviewSelection) => void>
+  = Symbol('TimelinePreviewSelection')
