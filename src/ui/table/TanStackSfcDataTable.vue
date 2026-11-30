@@ -128,7 +128,10 @@ const baseRows = shallowRef(copyRows(props.source))
 const i18nVersion = ref(0)
 let unsubscribeI18n: (() => void) | null = null
 
-const tableStateKey = computed(() => props.tableId ? `table:${props.tableId}` : null)
+const legacyTableStateKey = computed(() => props.tableId ? `table:${props.tableId}` : null)
+const tableStateKey = computed(() => props.tableStateScope
+  ? `table:${JSON.stringify([props.tableStateScope, props.tableId || props.nodeId || props.boundaryId])}`
+  : legacyTableStateKey.value)
 const sorting = ref<SortingState>(readInitialSorting())
 const columnPinning = ref<ColumnPinningState>(readInitialPinning())
 const columnOrder = ref<ColumnOrderState>(readTableArrayState('order', tableColumns.value.map(column => column.key)))
@@ -806,7 +809,11 @@ function readTableState<T>(section: string, fallback: T): T {
   if (!props.runtimeState || !key) {
     return fallback
   }
-  const value = props.runtimeState.get<unknown>(key, section, fallback)
+  const legacyKey = legacyTableStateKey.value
+  const legacy = legacyKey && legacyKey !== key
+    ? props.runtimeState.get(legacyKey, section, fallback)
+    : fallback
+  const value = props.runtimeState.get<unknown>(key, section, legacy)
   return value == null ? fallback : value as T
 }
 

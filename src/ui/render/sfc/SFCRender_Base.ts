@@ -27,6 +27,7 @@ import {
 } from '@/ui/render/sfc/SFCRender_Editable'
 import { evaluateSFCProps, evaluateSFCValue, isTruthySFCValue } from '@/ui/render/sfc/SFCRender_Evaluator'
 import { attachSFCInteractionAttrs, normalizeSFCInteractionEvent } from '@/ui/render/sfc/SFCRender_Interaction'
+import { createTimelineTime, resolveTimelineTimezone, withTimelineExpressionContext } from '@/ui/timeline/timeline-expression-context'
 
 // Выполняет общий SFC render pipeline вокруг primitive renderer-а.
 export function SFCRender_Base(renderFn: SFCVueRenderFunction): SFCVueRenderFunction {
@@ -161,11 +162,22 @@ function renderOnce(
   return renderOnceContent(input, renderFn)
 }
 
+function timelineAttributeContext(input: SFCVueRenderElementInput): SFCVueRenderContext {
+  const { node, context } = input
+  if (node.tag !== 'TimelineChart' || !Object.values(node.props).some(value => value.kind === 'expression'
+    && value.reads.some(read => read.source === 'local' && read.path[0] === '$timeline'))) {
+    return context
+  }
+  const timezone = node.props.timezone ? evaluateSFCValue(node.props.timezone, context) : undefined
+  const options = node.props.options ? evaluateSFCValue(node.props.options, context) as { timezone?: string } | undefined : undefined
+  return withTimelineExpressionContext(context, { time: createTimelineTime(resolveTimelineTimezone(timezone, options?.timezone ?? 'UTC')) })
+}
+
 function renderOnceContent(
   input: SFCVueRenderElementInput,
   renderFn: SFCVueRenderFunction,
 ): SFCVueRenderResult {
-  const props = evaluateSFCProps(input.node.props, input.context)
+  const props = evaluateSFCProps(input.node.props, timelineAttributeContext(input))
   const editorVariant = resolveSFCEditorVariant(input.node, props, input.context)
   if (editorVariant) {
     props.editorVariant = editorVariant

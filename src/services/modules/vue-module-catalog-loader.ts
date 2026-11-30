@@ -1,11 +1,12 @@
 import type { ModuleArtifactLoader, ModuleManifest } from '@endge/core'
 import type { VueModuleExports, VueModuleHost } from './vue-module'
+import { moduleManifestHasCode, readTimelinePresetDefinitions } from '@endge/core'
 import { createVueModuleArtifact } from './vue-module'
 
 interface ModuleVersionDescriptor {
   version: string
   manifest: ModuleManifest
-  assets: { js: string, css?: string }
+  assets: { js?: string, css?: string, timelinePresets?: string }
 }
 
 interface VueModuleCatalogLoaderOptions {
@@ -43,7 +44,7 @@ export function createVueModuleCatalogLoader(options: VueModuleCatalogLoaderOpti
     const descriptor = await (await request(versionURL)).json() as ModuleVersionDescriptor
     const { manifest } = descriptor
     if (descriptor.version !== reference.version || manifest?.identity !== reference.identity
-      || manifest.version !== reference.version || manifest.formatVersion !== 1 || manifest.hostApi !== 1) {
+      || manifest.version !== reference.version || (manifest.formatVersion !== 1 && manifest.formatVersion !== 2) || manifest.hostApi !== 1) {
       throw new Error(`Incompatible module manifest for "${reference.identity}@${reference.version}".`)
     }
 
@@ -54,6 +55,16 @@ export function createVueModuleCatalogLoader(options: VueModuleCatalogLoaderOpti
         throw new Error(`Module asset must use the configured Backend origin and catalog path: ${filename}.`)
       }
       return actual.href
+    }
+    const presetsURL = descriptor.assets.timelinePresets && assetURL(descriptor.assets.timelinePresets, 'timeline-presets.json')
+    const definitions = manifest.formatVersion === 2
+      ? readTimelinePresetDefinitions(presetsURL ? await (await request(presetsURL)).json() : undefined, manifest)
+      : undefined
+    if (!moduleManifestHasCode(manifest)) {
+      return createVueModuleArtifact(undefined, undefined, undefined, manifest, definitions)
+    }
+    if (!descriptor.assets.js) {
+      throw new Error('Module catalog did not provide module.js')
     }
     const asset = assetURL(descriptor.assets.js, 'module.js')
     const cssURL = descriptor.assets.css && assetURL(descriptor.assets.css, 'module.css')
@@ -72,7 +83,7 @@ export function createVueModuleCatalogLoader(options: VueModuleCatalogLoaderOpti
     try {
       const module = await import(/* @vite-ignore */ (objectURL ?? asset)) as VueModuleExports
       signal.throwIfAborted()
-      return createVueModuleArtifact(module, host, css)
+      return createVueModuleArtifact(module, host, css, manifest, definitions)
     }
     finally {
       if (objectURL) {

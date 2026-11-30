@@ -1,4 +1,4 @@
-import type { ModuleArtifact, ScopedModule, ScopedModuleContext } from '@endge/core'
+import type { ModuleArtifact, ModuleManifest, ScopedModule, ScopedModuleContext, TimelinePresetDefinition } from '@endge/core'
 import type { NovaAssets } from '@nova-lab/core'
 import type { SFCVueRenderAdapterKey, SFCVueRenderFunction } from '@/services/render/sfc/sfc-vue-render.type'
 import type { TimelinePresetDescriptor, TimelinePresetEntry, TimelinePresetProvider } from '@/ui/timeline/timeline-presets'
@@ -51,12 +51,73 @@ export interface VueModuleExports {
   default: (host: VueModuleHost) => ScopedModule
 }
 
-export function createVueModuleArtifact(module: VueModuleExports, host: VueModuleHost, css?: string): ModuleArtifact {
-  if (typeof module?.default !== 'function') {
+export function createVueModuleArtifact(
+  module: VueModuleExports | undefined,
+  host: VueModuleHost | undefined,
+  css?: string,
+  manifest?: ModuleManifest,
+  definitions?: readonly TimelinePresetDefinition[],
+): ModuleArtifact {
+  if ((module && (!host || typeof module.default !== 'function')) || (!module && !definitions?.length)) {
     throw new TypeError('module.js must export a default module factory.')
   }
   return {
-    create: () => module.default(host),
+    create: () => {
+      const instance = module && host ? module.default(host) : undefined
+      if (instance && !definitions?.length && !manifest?.contributes?.timelinePresets?.length) {
+        return instance
+      }
+      const presets = new Map(definitions?.map(definition => [definition.name, definition]))
+      const registeredPresets = new Set<string>()
+      let moduleContext: ScopedModuleContext
+      return {
+        setup(context) {
+          moduleContext = {
+            ...context,
+            register(channel, key, value) {
+              const definition = channel === VUE_MODULE_TIMELINE_PRESETS ? presets.get(key) : undefined
+              const descriptor = channel === VUE_MODULE_TIMELINE_PRESETS
+                ? manifest?.contributes?.timelinePresets?.find(preset => preset.name === key)
+                : undefined
+              if (!definition && !descriptor) {
+                return context.register(channel, key, value)
+              }
+              const entry = value as TimelinePresetEntry
+              const release = context.register(channel, key, {
+                ...entry,
+                descriptor: { ...entry.descriptor, ...descriptor },
+                definition: definition ?? entry.definition,
+              })
+              registeredPresets.add(key)
+              return () => {
+                registeredPresets.delete(key)
+                release()
+              }
+            },
+          }
+          return instance?.setup(moduleContext)
+        },
+        load: () => instance?.load(moduleContext),
+        build: () => instance?.build(moduleContext),
+        async start(context) {
+          await instance?.start(moduleContext)
+          for (const [name, definition] of presets) {
+            if (registeredPresets.has(name)) {
+              continue
+            }
+            if (definition.profiles) {
+              throw new Error(`Timeline preset "${name}" did not register its base provider`)
+            }
+            const descriptor = manifest?.contributes?.timelinePresets?.find(preset => preset.name === name)
+            const entry: TimelinePresetEntry = { descriptor: { ...descriptor, name, fields: {} }, provider: {}, definition }
+            context.register(VUE_MODULE_TIMELINE_PRESETS, name, entry)
+          }
+        },
+        reset: () => instance?.reset(),
+        pause: () => instance?.pause?.(),
+        resume: () => instance?.resume?.(),
+      }
+    },
     installStyle: css && typeof document !== 'undefined' ? token => installVueModuleStyle(token, css) : undefined,
   }
 }

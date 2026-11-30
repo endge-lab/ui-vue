@@ -53,6 +53,7 @@ export interface EndgeTanStackTableProps extends TableViewportOptions {
   nodeId?: string
   tableRef?: string | null
   tableId: string
+  tableStateScope?: string
   eventBoundary?: ComponentSFCEventBoundary | null
   eventBindings?: RComponentSFC_IR_EventBinding[]
   selectionMode?: TableSelectionMode

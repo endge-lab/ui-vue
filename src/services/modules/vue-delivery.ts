@@ -17,13 +17,16 @@ export async function bootVueDelivery(
     if (!module) {
       throw new Error(`[Bundle] Missing embedded module "${moduleReferenceKey(reference)}"`)
     }
+    if (!module.js) {
+      return createVueModuleArtifact(undefined, undefined, undefined, module.manifest, module.timelinePresets)
+    }
     const dependencies = await host()
     signal.throwIfAborted()
     const url = URL.createObjectURL(new Blob([module.js], { type: 'text/javascript' }))
     try {
       const imported = await import(/* @vite-ignore */ url) as VueModuleExports
       signal.throwIfAborted()
-      return createVueModuleArtifact(imported, dependencies, module.css)
+      return createVueModuleArtifact(imported, dependencies, module.css, module.manifest, module.timelinePresets)
     }
     finally {
       URL.revokeObjectURL(url)

@@ -64,6 +64,7 @@ watch([() => Boolean(props.ir), workspaceModuleKeys], async ([hasIR, keys], _pre
 }, { immediate: true })
 
 const context = computed(() => {
+  void workspaceRevision.value
   void currentLocale.value
   const runtimeContext = Object.freeze({
     ...Endge.context.runtimeSnapshot(),
