@@ -1,27 +1,31 @@
-import type { RComponentSFC_IR_Value, TimelineGroupingSettings, TimelineGroupingValue } from '@endge/core'
-import type { TimelineGroupInput } from '@nova-lab/timeline'
+import type { RComponentSFC_IR_Value, TimelineGroupAppearance, TimelineGroupingSettings, TimelineGroupingValue } from '@endge/core'
+import type { TimelineGroupInput, TimelineGroupRowContext, TimelineGroupRowPresentation } from '@nova-lab/timeline'
 import type { SFCVueRenderContext } from '@/services/render/sfc/sfc-vue-render.type'
 import { compileComponentSFCExpression, TIMELINE_GROUPING_ID_PREFIX, timelineGroupingGroupId } from '@endge/core'
 import { evaluateSFCValue, readSFCObjectPath } from '@/ui/render/sfc/SFCRender_Evaluator'
+import { compileTimelineGroupAppearance } from './timeline-group-appearance'
+
+type GeneratedGroup = TimelineGroupInput & { title: string, groupingLevel: number, groupingKey: TimelineGroupingValue }
 
 export function isGeneratedTimelineGroup(id: string): boolean {
   return id.startsWith(TIMELINE_GROUPING_ID_PREFIX)
 }
 
-export function compileTimelineRowGrouping(settings: TimelineGroupingSettings, scope: SFCVueRenderContext | undefined) {
-  const levels = settings.mode === 'levels' ? settings.levels ?? [] : []
-  const read = levels.flatMap((level) => {
+export function compileTimelineRowGrouping(
+  settings: TimelineGroupingSettings,
+  current: () => SFCVueRenderContext | undefined,
+) {
+  const scope = current()
+  const levels = settings.mode === 'levels'
+    ? (settings.levels ?? []).filter(level => ('field' in level ? level.field : level.expression).trim())
+    : []
+  const read = levels.map((level) => {
     if ('field' in level) {
       const field = level.field.trim()
-      return field
-        ? [(group: TimelineGroupInput) => {
-            const source = group as unknown as Record<string, unknown>
-            return Object.hasOwn(source, field) ? source[field] : readSFCObjectPath(field, source)
-          }]
-        : []
-    }
-    if (!level.expression.trim()) {
-      return []
+      return (group: TimelineGroupInput) => {
+        const source = group as unknown as Record<string, unknown>
+        return Object.hasOwn(source, field) ? source[field] : readSFCObjectPath(field, source)
+      }
     }
     const { value, diagnostics } = compileComponentSFCExpression(level.expression, {
       props: Object.keys(scope?.props ?? {}),
@@ -31,13 +35,34 @@ export function compileTimelineRowGrouping(settings: TimelineGroupingSettings, s
     if (error) {
       throw new TypeError(error.message)
     }
-    return [(group: TimelineGroupInput, context: SFCVueRenderContext | undefined) => evaluateGroupingKey(value, group, context)]
+    return (group: TimelineGroupInput, context: SFCVueRenderContext | undefined) => evaluateGroupingKey(value, group, context)
   })
+  const layouts: TimelineGroupAppearance = Object.fromEntries(levels.flatMap(({ row }, index) =>
+    row?.mode === 'full-width' && row.layout ? [[String(index + 1), { cellRecipe: { enabled: true, layout: row.layout } }]] : []))
+  const appearance = Object.keys(layouts).length ? compileTimelineGroupAppearance(layouts, current) : undefined
+  function rowPresentation({ group, hasChildren }: TimelineGroupRowContext<TimelineGroupInput>): TimelineGroupRowPresentation<TimelineGroupInput> | undefined {
+    if (!hasChildren || !isGeneratedTimelineGroup(group.id)) {
+      return
+    }
+    const { groupingLevel, title } = group as GeneratedGroup
+    const row = levels[groupingLevel - 1]?.row
+    if (row?.mode !== 'full-width') {
+      return
+    }
+    const resolve = appearance?.resolver(String(groupingLevel))
+    return {
+      mode: 'full-width',
+      label: title,
+      background: row.background,
+      content: resolve ? cell => resolve(group, { value: title, width: cell.width })?.content?.(cell) : undefined,
+    }
+  }
 
   return {
     active: read.length > 0,
+    rowPresentation: levels.some(level => level.row?.mode === 'full-width') ? rowPresentation : undefined,
     project(groups: readonly TimelineGroupInput[], context: SFCVueRenderContext | undefined, expanded: ReadonlyMap<string, boolean>) {
-      const parents = new Map<string, TimelineGroupInput & { title: string, groupingLevel: number, groupingKey: TimelineGroupingValue }>()
+      const parents = new Map<string, GeneratedGroup>()
       const sourceIds = new Set(groups.flatMap(group => group ? [group.id] : []))
       if ([...sourceIds].some(isGeneratedTimelineGroup)) {
         throw new TypeError('Группировка Timeline резервирует префикс ID endge:group:.')

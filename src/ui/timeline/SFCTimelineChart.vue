@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RComponentSFC_IR_ElementNode, RComponentSFC_IR_Node, RComponentSFC_IR_Value, RuntimeBoundaryPatch, RuntimeTimelineCollection, TimelineDragAppearanceSettings, TimelineRuntimeActionTarget, TimelineTooltipDefinition } from '@endge/core'
+import type { RComponentSFC_IR_ElementNode, RComponentSFC_IR_Node, RComponentSFC_IR_Value, RuntimeBoundaryPatch, RuntimeTimelineCollection, TimelineDragAppearanceSettings, TimelineMarkerArea, TimelineRuntimeActionTarget, TimelineTooltipDefinition } from '@endge/core'
 import type { TimelineChartHandle, TimelineChartMountConfig, TimelineGroupColumnInput, TimelineGroupInput, TimelineMarker, TimelineTaskInput, TimelineTaskSelectionHighlightOptions, TimelineTimeScaleZoomLevel } from '@nova-lab/timeline'
 import type { ConfiguredMarkerPosition, ResolvedTimelineMarkerSettings } from './timeline-markers'
 import type { TimelinePresetContext, TimelinePresetEntry, TimelinePresetProvider } from './timeline-presets'
@@ -13,7 +13,7 @@ import { prepareTimelineDragAppearance, timelineDragAppearanceOptions } from './
 import { createTimelineTime, resolveTimelineTimezone, withTimelineExpressionContext } from './timeline-expression-context'
 import { resolveTimelineGrid } from './timeline-grid'
 import { compileTimelineGroupAppearance } from './timeline-group-appearance'
-import { timelineGroupKey, timelinePreviewGroupsHiddenKey, timelinePreviewInteractionKey, timelinePreviewSelectionKey } from './timeline-group-context'
+import { timelineGroupKey, timelinePreviewFocusKey, timelinePreviewGroupsHiddenKey, timelinePreviewInteractionKey, timelinePreviewSelectionKey } from './timeline-group-context'
 import { compactTimelineData, EMPTY_TIMELINE_DATA, expandTimelinePreviewRange, inferTimelineRange, isTimelineRecord, mergeTimelineOptions, nextTimelineId, readDeclaredTimelineColumns, readTimelineColumnNodes, readTimelineColumns, readTimelineData, readTimelineRange, sameTimelineRange, timelineCollections, timelinePixels } from './timeline-input'
 import { compileTimelineMarkerExpressions, configuredMarkerTimes, createEndgeTimelineMarkers, isPersonalTimelineMarker, resolveTimelineMarkerSettings } from './timeline-markers'
 import { resolveTimelinePreset } from './timeline-presets'
@@ -48,6 +48,12 @@ const props = defineProps<{
 const timelineId = nextTimelineId()
 const group = inject(timelineGroupKey, null)
 const previewGroupsHidden = inject(timelinePreviewGroupsHiddenKey, null)
+const previewFocus = inject(timelinePreviewFocusKey, null)
+const visibleInPreview = computed(() => {
+  const focus = previewFocus?.value
+  return !focus || (props.sourceStart === focus.sourceStart
+    && (focus.chartKey === undefined || String(props.chartKey) === focus.chartKey))
+})
 const observePreview = inject(timelineRecipePreviewKey, null)
 const previewRangeOrigin = Date.now()
 const previewInteraction = inject(timelinePreviewInteractionKey, null)
@@ -148,6 +154,7 @@ const groupAppearance = computed<CompiledGroupAppearance | undefined>((previous)
 })
 interface CompiledGrouping {
   settings: ReturnType<typeof readTimelineGroupingSettings>
+  scope: string
   bindings: readonly unknown[]
   runtime: ReturnType<typeof compileTimelineRowGrouping>
 }
@@ -158,13 +165,15 @@ const grouping = computed<CompiledGrouping | undefined>((previous) => {
   }
   const settings = readTimelineGroupingSettings(source)
   const context = recipeContext.value
-  const bindings = settings.mode === 'levels' && settings.levels?.some(level => 'expression' in level)
+  const scope = recipeScopeKey.value
+  const bindings = settings.mode === 'levels' && settings.levels?.some(level =>
+    'expression' in level || (level.row?.mode === 'full-width' && level.row.layout))
     ? [context?.props, context?.locals, context?.context]
     : [context?.context.locale]
-  if (previous && sameValue(previous.settings, settings) && sameValue(previous.bindings, bindings)) {
+  if (previous?.scope === scope && sameValue(previous.settings, settings) && sameValue(previous.bindings, bindings)) {
     return previous
   }
-  return { settings, bindings, runtime: compileTimelineRowGrouping(settings, context) }
+  return { settings, scope, bindings, runtime: compileTimelineRowGrouping(settings, () => recipeContext.value) }
 })
 const interactionAppearance = computed(() => {
   const local = props.input['interaction-appearance']
@@ -299,6 +308,9 @@ const personalVariantKinds = computed(() => ({
   line: markers.value?.variants.some(variant => !variant.kind || variant.kind === 'line'),
   range: markers.value?.variants.some(variant => !variant.kind || variant.kind === 'range'),
 }))
+const hasMarkerShortcut = computed(() => markers.value?.variants.some(variant =>
+  variant.shortcut || variant.trigger.some(binding => binding.event === 'keydown'),
+) ?? false)
 const hasClosablePersonal = computed(() => personalMarkers.value.some(marker => marker.closable !== false))
 const markerStateKey = computed(() => `timeline:${props.personalMarkerScope ?? props.chartKey}`)
 const canPersistMarkers = () => !observePreview && !props.readonly
@@ -389,12 +401,19 @@ function beginMarker(kind: 'line' | 'range', variantId?: string) {
   target.value?.focus({ preventScroll: true })
 }
 
-function placeConfiguredMarker(kind: 'line' | 'range', complete: (position?: ConfiguredMarkerPosition) => void) {
-  return markerLayer?.beginConfigured(kind, complete)
+function placeConfiguredMarker(kind: 'line' | 'range', complete: (position?: ConfiguredMarkerPosition) => void, area?: TimelineMarkerArea) {
+  return markerLayer?.beginConfigured(kind, complete, area)
 }
 
 function markerShortcut(event: KeyboardEvent) {
-  if (event.target !== target.value || event.repeat || event.isComposing || props.readonly) {
+  const element = target.value
+  const origin = event.target
+  if (!element || props.readonly || event.defaultPrevented || event.repeat || event.isComposing
+    || (origin instanceof HTMLElement && (origin.isContentEditable || origin.closest('input, textarea, select')))) {
+    return
+  }
+  const focused = origin instanceof Node && element.contains(origin)
+  if (!element.matches(':hover') && (!focused || element.ownerDocument.querySelector('.endge-timeline-chart__canvas:hover'))) {
     return
   }
   const variant = markerLayer?.matchKey(event)
@@ -404,6 +423,14 @@ function markerShortcut(event: KeyboardEvent) {
     beginMarker(kind, variant.id)
   }
 }
+
+watch([target, hasMarkerShortcut, () => props.readonly], ([element, enabled, readonly], _, onCleanup) => {
+  if (element && enabled && !readonly) {
+    const owner = element.ownerDocument
+    owner.addEventListener('keydown', markerShortcut)
+    onCleanup(() => owner.removeEventListener('keydown', markerShortcut))
+  }
+})
 
 function clearPersonalMarkers() {
   if (props.readonly || !markerLayer) {
@@ -711,10 +738,14 @@ function configuration(base: Partial<TimelineChartMountConfig>) {
     options.groups = {
       ...options.groups,
       tree: { ...tree, disclosureColumnId: disclosure.id },
+      ...(rowGrouping.runtime.rowPresentation ? { rowPresentation: rowGrouping.runtime.rowPresentation } : {}),
       columns: rowGrouping.runtime.active
         ? columns.map(column => column === disclosure ? { ...column, data: groupedColumnData(column.data ?? groupTitle) } : column)
         : columns,
     }
+  }
+  if (options.groups?.rowPresentation === undefined && appliedOptions?.groups?.rowPresentation !== undefined) {
+    options.groups = { ...options.groups, rowPresentation: null }
   }
   const labelWidth = group?.labelWidth.value
   if (labelWidth !== undefined) {
@@ -986,6 +1017,7 @@ function publishRecipePreview(base: Partial<TimelineChartMountConfig>, options: 
   clearRecipePreview = observePreview({
     sourceStart: props.sourceStart,
     chartKey: props.chartKey,
+    title: title.value || undefined,
     data: recipeData,
     sourceData: source,
     sourceGroups: source.groups,
@@ -1000,6 +1032,21 @@ function publishRecipePreview(base: Partial<TimelineChartMountConfig>, options: 
       return {
         value: group ? column.data(group) : '',
         width: column.width,
+        height: live.tasks.height + 2 * live.groups.paddingY,
+      }
+    },
+    sampleGroupRow(group) {
+      void previewGroupColumnRevision.value
+      const live = chart?.options()
+      if (!live) {
+        return
+      }
+      const level = (group as (TimelineGroupInput & { groupingLevel?: number }) | undefined)?.groupingLevel ?? 1
+      const width = live.groups.columns.reduce((sum, column) => sum + column.width, 0)
+      // The full-width template reserves its tree marker and 8px of padding on each side.
+      const inset = 24 + 16 + (level - 1) * (live.groups.tree?.indent ?? 18)
+      return {
+        width: Math.max(1, width - inset),
         height: live.tasks.height + 2 * live.groups.paddingY,
       }
     },
@@ -1538,7 +1585,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-bind="$attrs" class="endge-timeline-chart" :aria-label="title || undefined" :class="{ 'endge-timeline-chart--collapsed': collapsed }">
+  <section v-show="visibleInPreview" v-bind="$attrs" class="endge-timeline-chart" :aria-label="title || undefined" :class="{ 'endge-timeline-chart--collapsed': collapsed }">
     <header v-if="title" class="endge-timeline-chart__title">
       {{ title }}
     </header>
@@ -1584,7 +1631,7 @@ onBeforeUnmount(() => {
       {{ markerIssues.join(' · ') }}
     </div>
     <div v-if="showCanvas" class="endge-timeline-chart__surface" :style="{ height: `${viewportHeight}px` }">
-      <div ref="target" class="endge-timeline-chart__canvas" :tabindex="markers?.variants.length && !readonly ? 0 : undefined" @keydown="markerShortcut" />
+      <div ref="target" class="endge-timeline-chart__canvas" :tabindex="markers?.variants.length && !readonly ? 0 : undefined" />
       <div v-if="error" class="endge-timeline-chart__status" role="alert">
         {{ error }}
       </div>
