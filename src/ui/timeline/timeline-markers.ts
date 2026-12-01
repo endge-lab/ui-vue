@@ -1,4 +1,4 @@
-import type { ComponentSFCInteractionTriggerSet, RComponentSFC_IR_Value, TimelineConfiguredMarker, TimelineMarkerAppearance, TimelineMarkerLabelAppearance, TimelineMarkerSettings, TimelineMarkerValue } from '@endge/core'
+import type { ComponentSFCInteractionTriggerSet, RComponentSFC_IR_Value, TimelineConfiguredMarker, TimelineMarkerAppearance, TimelineMarkerArea, TimelineMarkerLabelAppearance, TimelineMarkerSettings, TimelineMarkerValue } from '@endge/core'
 import type { TimelineChartHandle, TimelineMarker, TimelineMarkerCreateOptions, TimelineTaskInput } from '@nova-lab/timeline'
 import type { ComputedRef } from 'vue'
 import type { VueModuleHost } from '@/services/modules/vue-module'
@@ -33,6 +33,7 @@ interface MarkerInteraction {
 interface PersonalVariant {
   id: string
   name: string
+  area?: TimelineMarkerArea
   trigger: ComponentSFCInteractionTriggerSet
   shortcut?: string
   kind?: 'line' | 'range'
@@ -104,7 +105,7 @@ function markerAppearance(value: TimelineMarkerAppearance, read: ReadValue) {
     label && { ...label, text: labelText(label.text) }
   const paint = resolveTimelineMarkerVisual(value, expression => read({ expression }))
   const visual = paint && { ...paint, startLabel: readLabel(paint.startLabel), endLabel: readLabel(paint.endLabel) }
-  return { label: labelText(value.label), color: value.color, lineWidth: value.lineWidth, lineStyle: value.lineStyle, visual }
+  return { area: value.area, label: labelText(value.label), color: value.color, lineWidth: value.lineWidth, lineStyle: value.lineStyle, visual }
 }
 
 export function resolveTimelineMarkerSettings(
@@ -201,6 +202,7 @@ export function resolveTimelineMarkerSettings(
       variants.push({
         id: variant.id,
         name: variant.name,
+        area: variant.area,
         trigger,
         shortcut,
         kind,
@@ -214,7 +216,7 @@ export function resolveTimelineMarkerSettings(
             return { ...markerAppearance(variant, evaluation ? value => readValue(value, evaluation) : read), kind, closable: variant.closable ?? true, data: { variantId: variant.id } }
           }
           catch {
-            return { kind, closable: variant.closable ?? true, data: { variantId: variant.id } }
+            return { kind, area: variant.area, closable: variant.closable ?? true, data: { variantId: variant.id } }
           }
         },
       })
@@ -430,6 +432,7 @@ export function createEndgeTimelineMarkers(
         create: {
           enabled: pointerVariants.length > 0,
           matchesPointer: event => Boolean(match(event)),
+          resolvePointerArea: event => match(event)?.area,
           resolvePointer: (event) => {
             const variant = match(event)
             return variant && personalAppearance(variant)
@@ -464,7 +467,7 @@ export function createEndgeTimelineMarkers(
       const variant = current?.variants.find(variant => variant.id === id)
       return variant && { ...variant, appearance: personalAppearance(variant) }
     },
-    beginConfigured(kind: TimelineConfiguredMarker['kind'], complete: (position?: ConfiguredMarkerPosition) => void) {
+    beginConfigured(kind: TimelineConfiguredMarker['kind'], complete: (position?: ConfiguredMarkerPosition) => void, area?: TimelineMarkerArea) {
       if (!chart) {
         return
       }
@@ -472,6 +475,7 @@ export function createEndgeTimelineMarkers(
       completeConfiguredPlacement = complete
       controller.startCreate({
         kind,
+        area,
         closable: false,
         label: undefined,
         color: undefined,

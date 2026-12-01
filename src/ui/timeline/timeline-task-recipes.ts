@@ -1,4 +1,4 @@
-import type { RComponentSFC_IR_ElementNode, SFCExpressionEvaluationContext, TimelinePresetRecipe, TimelineRecipeBounds, TimelineRecipeFill, TimelineRecipeGeometry, TimelineRecipeLayout, TimelineRecipeRect, TimelineRecipeStyle, TimelineRecipeStyleField, TimelineRecipeStyleValues, TimelineRecipeTooltip, TimelineTooltipDefinition } from '@endge/core'
+import type { RComponentSFC_IR_ElementNode, SFCExpressionEvaluationContext, TimelineMarkerArea, TimelinePresetRecipe, TimelineRecipeBounds, TimelineRecipeFill, TimelineRecipeGeometry, TimelineRecipeLayout, TimelineRecipeRect, TimelineRecipeStyle, TimelineRecipeStyleField, TimelineRecipeStyleValues, TimelineRecipeTooltip, TimelineTooltipDefinition } from '@endge/core'
 import type { NovaAssets, NovaThemeDefinition } from '@nova-lab/core'
 import type { TimelineChartMountConfig, TimelineGroupInput, TimelineMarker, TimelineTaskInput, TimelineTaskRecipe, TimelineTaskRecipeContext, TimelineTimeScaleZoomLevel } from '@nova-lab/timeline'
 import type { InjectionKey, Ref } from 'vue'
@@ -34,6 +34,7 @@ type RecipeContext = TimelineTaskRecipeContext<TimelineGroupInput, TimelineTaskI
 export interface TimelineRecipeChartPreview {
   sourceStart: number
   chartKey: string
+  title?: string
   data: ChartData
   sourceData?: ChartData
   presetName?: string
@@ -60,7 +61,7 @@ export interface TimelineRecipeChartPreview {
   markerLocale?: string
   markerTimes?: ReadonlyMap<string, number>
   liveMarkerTimes?: Readonly<Ref<ReadonlyMap<string, number>>>
-  placeConfiguredMarker?: (kind: 'line' | 'range', complete: (position?: ConfiguredMarkerPosition) => void) => (() => void) | undefined
+  placeConfiguredMarker?: (kind: 'line' | 'range', complete: (position?: ConfiguredMarkerPosition) => void, area?: TimelineMarkerArea) => (() => void) | undefined
   personalMarkers?: {
     items: Readonly<Ref<readonly TimelineMarker[]>>
     begin: (kind: 'line' | 'range') => void
@@ -77,6 +78,7 @@ export interface TimelineRecipeChartPreview {
   setGroupExpanded?: (id: string, expanded: boolean) => void
   groupColumns?: readonly { id: string, title: string }[]
   sampleGroupCell?: (column: string, group?: TimelineGroupInput) => { value: string, width: number, height: number } | undefined
+  sampleGroupRow?: (group?: TimelineGroupInput) => { width: number, height: number } | undefined
   sourceGroups?: ChartData['groups']
   inspectGroupAppearance?: (column: string, group: TimelineGroupInput) => string | undefined
   expressionBindings?: Readonly<Record<string, unknown>>
@@ -422,19 +424,24 @@ export function createTimelineTaskRenderRecipe(
         if (content?.type !== 'icon') {
           return []
         }
-        const size = (ctx: RecipeContext) => Math.min(element ? Infinity : 12, Math.max(0, box(ctx).width - 2), Math.max(0, box(ctx).height - 2))
+        const iconBox = element ? (ctx: RecipeContext) => ctx.prepared.rectangles[item.id] ?? emptyBounds : box
+        const size = (ctx: RecipeContext) => {
+          const { width, height } = iconBox(ctx)
+          return Math.max(0, Math.min(element ? Infinity : 12, width - 2, height - 2))
+        }
         const dynamicIcon = content.iconSource === 'asset'
           ? hasStyle(item, 'assetId')
           : hasStyle(item, 'iconColor') || (content.iconSource === 'lucide' && hasStyle(item, 'iconName'))
         const dynamicAlign = hasStyle(item, 'align')
         return [{
           ...primitive,
-          active: contentActive,
+          active: (ctx: RecipeContext) => contentActive(ctx) && size(ctx) > 0,
+          ...(element && { clip: (ctx: RecipeContext) => box(ctx) }),
           asset: dynamicIcon
             ? (ctx: RecipeContext) => timelineRecipeIconAsset(styled(ctx).content ?? content)
             : () => timelineRecipeIconAsset(content),
           x: (ctx: RecipeContext) => {
-            const { x, width } = box(ctx)
+            const { x, width } = iconBox(ctx)
             const align = dynamicAlign ? styled(ctx).content?.align : content.align
             if (align === 'left') {
               return x + 1
@@ -444,7 +451,10 @@ export function createTimelineTaskRenderRecipe(
             }
             return x + (width - size(ctx)) / 2
           },
-          y: (ctx: RecipeContext) => box(ctx).y + (box(ctx).height - size(ctx)) / 2,
+          y: (ctx: RecipeContext) => {
+            const { y, height } = iconBox(ctx)
+            return y + (height - size(ctx)) / 2
+          },
           width: size,
           height: size,
         }]
