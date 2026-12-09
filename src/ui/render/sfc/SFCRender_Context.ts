@@ -86,6 +86,7 @@ export function extendSFCVueRenderContext(
       ...locals,
     },
     iteration,
+    timelineGroupScope: context.timelineGroupScope,
     dataScope,
     renderVersion: context.renderVersion,
     host: context.host,

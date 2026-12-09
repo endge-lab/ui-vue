@@ -57,6 +57,8 @@ export interface SFCVueRenderContext {
   context: Readonly<EndgeRuntimeContextSnapshot>
   locals: Record<string, unknown>
   iteration: SFCVueRenderIteration | null
+  timelineGroupScope?: string
+  timelineGroupMember?: { key: string, scope: string }
   // Provenance текущей строки для read-only `$data.metaOf(row.field)`.
   dataScope: { kind: 'table-row', boundaryId: string, rowKey: unknown } | null
   renderVersion: number

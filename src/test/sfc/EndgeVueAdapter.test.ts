@@ -1,8 +1,8 @@
 import type { EndgeWorkspaceDefinition, RComponentSFC_IR_ElementNode } from '@endge/core'
 import type { SFCVueRenderAdapter } from '@/services/render/sfc/sfc-vue-render.type'
-import { Endge } from '@endge/core'
+import { compileComponentSFC, Endge } from '@endge/core'
 import { Raph } from '@raphy-js/raph'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { h, isVNode } from 'vue'
 import { EndgeVue_Module } from '@/modules/EndgeVue_Module'
@@ -80,6 +80,58 @@ describe('проверка SFC-адаптер модуля Endge Vue', () => {
   afterEach(() => {
     Endge.uiRegistry.adapters.reset()
     Endge.workspace.apply(TEST_WORKSPACE)
+  })
+
+  it('использует ключ вызова компонента для диаграммы и её меток после изменения порядка', () => {
+    const module = new EndgeVue_Module()
+    module.setup()
+    module.build()
+    const chart = compileComponentSFC('<template><TimelineChart id="chart" /></template>')
+    const group = compileComponentSFC(`<script setup lang="ts">
+defineProps<{ resources: Array<{ id: string }> }>()
+</script>
+<template>
+  <TimelineGroup>
+    <Component is="resource-chart" for="resource in props.resources" :key="resource.id" />
+  </TimelineGroup>
+</template>`, { isTimelineChartComponent: () => true })
+    expect(group.diagnostics).toEqual([])
+    const root = group.ir?.template.roots[0]
+    if (!root) {
+      throw new Error('TimelineGroup did not compile')
+    }
+    const reader = vi.spyOn(Endge.program, 'getArtifact').mockReturnValue({
+      ref: { entityType: 'component-sfc', identity: 'resource-chart', id: 'resource-chart' },
+      sourceHash: '',
+      compilerVersion: '',
+      status: 'valid',
+      diagnostics: [],
+      dependencies: [],
+      capabilities: ['renderable'],
+      metadata: { self: {}, nodes: [] },
+      payload: { ir: chart.ir },
+    })
+    try {
+      function renderCharts(ids: string[]) {
+        const context = createSFCVueRenderContext({ resources: ids.map(id => ({ id })) })
+        const rendered = renderSFCNode(h, root!, context)
+        if (!isVNode(rendered)) {
+          throw new Error('TimelineGroup did not render')
+        }
+        const slot = rendered.children as { default: () => unknown[] }
+        return slot.default().filter(isVNode)
+      }
+
+      const first = renderCharts(['runway', 'stands'])
+      const next = renderCharts(['stands', 'runway'])
+      expect(first.map(chart => chart.key)).toEqual(['runway', 'stands'])
+      expect(next.map(chart => chart.props?.chartKey)).toEqual(['stands', 'runway'])
+      expect(next.map(chart => chart.props?.personalMarkerScope))
+        .toEqual(first.map(chart => chart.props?.personalMarkerScope).reverse())
+    }
+    finally {
+      reader.mockRestore()
+    }
   })
 
   it('регистрирует и активирует vue-native для выбранного Workspace', () => {
