@@ -205,7 +205,10 @@ function renderOnceContent(
       : String(props.variant ?? input.context.variant ?? 'default')
   }
   childContext.inspectionParentId = inspectionId ?? input.context.inspectionParentId
-  const children = input.renderChildren(childContext)
+  const timelineGroupScope = input.node.tag === 'TimelineGroup' ? childContext.consumerScope : undefined
+  const children = input.renderChildren(timelineGroupScope === childContext.timelineGroupScope
+    ? childContext
+    : { ...childContext, timelineGroupScope })
 
   const editablePrimitive = renderSFCEditablePrimitive({
     ...input,

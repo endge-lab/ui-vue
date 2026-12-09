@@ -6,6 +6,7 @@ import { cloneVNode, isVNode } from 'vue'
 import { SFCRender_Base } from '@/ui/render/sfc/SFCRender_Base'
 import { createSFCVueRenderContext } from '@/ui/render/sfc/SFCRender_Context'
 import { commitSFCEditableChild, editableConsumerKey } from '@/ui/render/sfc/SFCRender_Editable'
+import { evaluateSFCValue } from '@/ui/render/sfc/SFCRender_Evaluator'
 import { createSFCSemanticInteractionBindings } from '@/ui/render/sfc/SFCRender_Interaction'
 import { renderSFCNodes } from '@/ui/render/sfc/SFCRender_Node'
 
@@ -68,6 +69,16 @@ export const SFCRender_Component: SFCVueRenderFunction = SFCRender_Base((input) 
   )
   childContext.styleParent = input.context.styleParent
   childContext.inspectionParentId = input.context.inspectionParentId
+
+  const timelineScope = input.context.timelineGroupScope
+  const [root] = artifact.payload.ir.template.roots
+  if (timelineScope !== undefined && input.node.directives.for && input.node.directives.key
+    && root?.kind === 'element' && root.tag === 'TimelineChart' && artifact.payload.ir.template.roots.length === 1) {
+    const key = evaluateSFCValue(input.node.directives.key, input.context)
+    if (key != null) {
+      childContext.timelineGroupMember = { key: String(key), scope: `${timelineScope}/component:${input.node.id}:${identity}` }
+    }
+  }
 
   const children = renderSFCNodes(
     input.h,

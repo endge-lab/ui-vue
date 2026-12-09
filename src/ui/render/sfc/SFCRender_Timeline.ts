@@ -13,9 +13,10 @@ import { resolveTimelinePresetContribution } from '@/ui/timeline/timeline-preset
 const timelineEventNames = [...TIMELINE_NATIVE_EVENT_DEFINITIONS.map(item => item.name), 'taskSelected']
 
 export const SFCRender_TimelineChart: SFCVueRenderFunction = (input) => {
-  const declaredKey = input.node.directives.key
+  const member = input.context.timelineGroupMember
+  const declaredKey = member?.key ?? (input.node.directives.key
     ? evaluateSFCValue(input.node.directives.key, input.context)
-    : input.props.id
+    : input.props.id)
   const key = String(declaredKey ?? input.context.iteration?.key ?? input.node.id)
   const presetName = input.props.preset ?? (Endge.configuration.isResolved && Endge.mode !== 'debugger'
     ? Endge.configuration.current.defaultTimelinePreset
@@ -33,7 +34,7 @@ export const SFCRender_TimelineChart: SFCVueRenderFunction = (input) => {
   const source = timelineEventSource(input)
   const boundary = input.context.eventBoundary
   // The root renderer UID identifies a live consumer, never a persisted chart.
-  const markerScope = input.context.consumerScope.replace(/^renderer:\d+(?=\/|$)/, 'root')
+  const markerScope = (member?.scope ?? input.context.consumerScope).replace(/^renderer:\d+(?=\/|$)/, 'root')
   const markerKey = String(declaredKey ?? source.ref ?? input.node.id)
   const observedEvents = timelineEventNames.filter(name =>
     input.node.events?.some(binding => binding.name === name) || boundary?.observesChild(source, name))
