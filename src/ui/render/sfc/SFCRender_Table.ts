@@ -10,6 +10,7 @@ import {
   normalizeComponentSFCTableSort,
   normalizeComponentSFCTableSortMode,
 } from '@endge/core'
+import { createSFCInspectionAttrs, registerSFCInspectionTableCell } from '@/services/render/sfc/SFCVueRenderInspection'
 import { attachSFCShorthandTooltip, createSFCNodeEventAttrs, SFCRender_Base } from '@/ui/render/sfc/SFCRender_Base'
 import { computationScopeKey } from '@/ui/render/sfc/SFCRender_Computations'
 import { extendSFCVueRenderContext } from '@/ui/render/sfc/SFCRender_Context'
@@ -57,7 +58,7 @@ export const SFCRender_Table: SFCVueRenderFunction = SFCRender_Base((input) => {
     input.context.iteration,
     `${input.context.consumerScope}/table:${input.node.id}`,
   )
-  const { columns, declaredColumnKeys } = collectTableColumns(
+  const { columns, declaredColumnKeys, columnNodeIds } = collectTableColumns(
     input.node,
     tableContext,
     sortDescriptor,
@@ -145,9 +146,22 @@ export const SFCRender_Table: SFCVueRenderFunction = SFCRender_Base((input) => {
           boundaryId: input.node.id,
           rowKey: resolveLexicalRowKey(readSFCObjectPath(rowKey, row), rowId),
         })
+        // Инспекция включена только инструментами разработчика: без session ячейка не регистрируется.
+        const cellInspectionId = cellContext.inspection
+          ? registerSFCInspectionTableCell({
+              nodeId: column.cellNode?.id ?? columnNodeIds.get(column.key) ?? `${input.node.id}:${column.key}`,
+              rowId,
+              rowIndex,
+              rowKey: cellContext.locals.rowKey,
+              columnKey: column.key,
+              columnTitle: column.title,
+              columnIndex: column.index,
+              value,
+            }, cellContext)
+          : null
         // Column без Cell и содержимого показывает значение поля, как описано в контракте Table.
         const children = column.cellNodes.length
-          ? renderSFCNodes(input.h, column.cellNodes, cellContext)
+          ? renderSFCNodes(input.h, column.cellNodes, cellInspectionId ? { ...cellContext, inspectionParentId: cellInspectionId } : cellContext)
           : formatDefaultCellValue(value)
         const rowStates = normalizeTableRowStates(
           rowState ? evaluateSFCValue(rowState, cellContext) : undefined,
@@ -163,6 +177,7 @@ export const SFCRender_Table: SFCVueRenderFunction = SFCRender_Base((input) => {
 
         return input.h('div', {
           ...eventAttrs,
+          ...createSFCInspectionAttrs(cellContext, cellInspectionId),
           'part': contentAttrs?.part ?? 'cell-content',
           'data-endge-part': contentAttrs?.['data-endge-part'] ?? 'cell-content',
           'data-endge-state': contentAttrs?.['data-endge-state'],
@@ -188,7 +203,7 @@ function collectTableColumns(
   pinMode: ReturnType<typeof normalizeComponentSFCTableColumnPinMode>,
   defaultAlignment: ReturnType<typeof normalizeSFCTableCellAlignment>,
   styleContract: ReturnType<typeof createSFCTableStyleContract>,
-): { columns: EndgeTanStackTableColumn[], declaredColumnKeys: string[] } {
+): { columns: EndgeTanStackTableColumn[], declaredColumnKeys: string[], columnNodeIds: Map<string, string> } {
   const nodes = tableNode.children.filter(isElementNode).filter(node => node.tag === 'Column')
   const declared = nodes.map((node, sourceIndex) => ({
     node,
@@ -228,7 +243,11 @@ function collectTableColumns(
       styleSurfaces: styleSurfaces[index]!,
     }
   })
-  return { columns, declaredColumnKeys: declared.map(column => column.key) }
+  return {
+    columns,
+    declaredColumnKeys: declared.map(column => column.key),
+    columnNodeIds: new Map(active.map(({ node, key }) => [key, node.id])),
+  }
 }
 
 function resolveCellNodes(columnNode: RComponentSFC_IR_ElementNode): RComponentSFC_IR_Node[] {
