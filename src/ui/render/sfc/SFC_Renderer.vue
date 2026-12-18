@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SFCVueRenderAdapterProps } from '@/services/render/sfc/sfc-vue-render.type'
 import { Endge, moduleReferenceKey } from '@endge/core'
-import { computed, defineComponent, Fragment, getCurrentInstance, h, inject, onScopeDispose, ref, watch } from 'vue'
+import { computed, defineComponent, Fragment, getCurrentInstance, h, inject, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useCurrentLocale } from '@/reactive/use-current-locale'
 import { useCurrentTimezone } from '@/reactive/use-current-timezone'
 import { registerSFCInspectionRoot } from '@/services/render/sfc/SFCVueRenderInspection'
@@ -19,6 +19,17 @@ watch(() => [props.host, props.ir] as const, (_next, previous) => {
 }, { flush: 'sync' })
 onScopeDispose(() => props.host?.releaseComputationResources(consumerScope))
 const tooltipManager = inject(EndgeVueTooltipManagerKey, null)
+
+// Явно переданная session (включая null) имеет приоритет; иначе читается opt-in session Runtime.
+// Core без attachment оставляет инспекцию выключенной.
+const inspectionAttachment = Endge.runtime.renderInspection as typeof Endge.runtime.renderInspection | undefined
+const attachedInspection = shallowRef(inspectionAttachment?.session ?? null)
+if (inspectionAttachment) {
+  onScopeDispose(inspectionAttachment.subscribe(() => {
+    attachedInspection.value = inspectionAttachment.session
+  }))
+}
+const inspection = computed(() => props.inspection === undefined ? attachedInspection.value : props.inspection)
 
 const unsubscribeUIRegistry = Endge.uiRegistry.subscribe(() => {
   adapterVersion.value += 1
@@ -80,7 +91,7 @@ const context = computed(() => {
     consumerScope,
     undefined,
     undefined,
-    props.inspection ?? null,
+    inspection.value,
     undefined,
     'default',
     tooltipManager,
