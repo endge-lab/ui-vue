@@ -6,6 +6,7 @@ import {
   registerSFCInspectionDefinitionTree,
   registerSFCInspectionElement,
   registerSFCInspectionRoot,
+  registerSFCInspectionTableCell,
 } from '@/services/render/sfc/SFCVueRenderInspection'
 import { createSFCVueRenderContext, extendSFCVueRenderContext } from '@/ui/render/sfc/SFCRender_Context'
 
@@ -67,6 +68,45 @@ describe('инспекция render SFC Vue', () => {
       expect.objectContaining({ id: firstId }),
       expect.objectContaining({ id: secondId }),
     ]))
+  })
+
+  it('регистрирует ячейку таблицы со строкой и колонкой, содержимое ячейки становится её потомком', () => {
+    const session = new SFCRenderInspectionSession()
+    const context = createSFCVueRenderContext({}, 0, null, null, ['flight-table'], 'root', undefined, undefined, session)
+    context.inspectionParentId = registerSFCInspectionRoot(context)
+    const tableId = registerSFCInspectionElement(element('table', 'Table'), { rows: [] }, context)
+    const cellContext = extendSFCVueRenderContext(context, { rowKey: 'SU-100' }, null, 'root/table:table/row:SU-100/column:status')
+    cellContext.inspectionParentId = tableId
+
+    const cellId = registerSFCInspectionTableCell({
+      nodeId: 'cell-status',
+      rowId: 'SU-100',
+      rowIndex: 2,
+      rowKey: 'SU-100',
+      columnKey: 'status',
+      columnTitle: 'Статус',
+      columnIndex: 1,
+      value: 'boarding',
+    }, cellContext)
+    const badgeId = registerSFCInspectionElement(element('status-badge', 'Badge'), { value: 'boarding' }, { ...cellContext, inspectionParentId: cellId })
+
+    expect(session.getNode(cellId!)).toMatchObject({
+      parentId: tableId,
+      tag: 'Cell',
+      props: { column: 'status', title: 'Статус', value: 'boarding' },
+      meta: { iterationKey: 'SU-100', tableCell: { rowId: 'SU-100', rowIndex: 2, columnKey: 'status', columnIndex: 1 } },
+    })
+    expect(session.getNode(badgeId!)?.parentId).toBe(cellId)
+    expect(registerSFCInspectionTableCell({
+      nodeId: 'cell-status',
+      rowId: 'SU-100',
+      rowIndex: 2,
+      rowKey: 'SU-100',
+      columnKey: 'status',
+      columnTitle: 'Статус',
+      columnIndex: 1,
+      value: 'boarding',
+    }, { ...cellContext, inspection: null })).toBeNull()
   })
 })
 

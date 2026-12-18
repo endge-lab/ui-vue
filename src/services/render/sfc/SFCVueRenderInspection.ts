@@ -66,6 +66,52 @@ export function registerSFCInspectionElement(
   })
 }
 
+export interface SFCInspectionTableCell {
+  nodeId: string
+  rowId: string
+  rowIndex: number
+  rowKey: unknown
+  columnKey: string
+  columnTitle: string
+  columnIndex: number
+  value: unknown
+}
+
+// Регистрирует ячейку таблицы: строка и колонка нужны инструментам, чтобы показать структуру без обхода данных.
+export function registerSFCInspectionTableCell(
+  cell: SFCInspectionTableCell,
+  context: SFCVueRenderContext,
+): string | null {
+  if (!context.inspection) {
+    return null
+  }
+  return context.inspection.registerNode({
+    runtimeId: getRuntimeId(context),
+    componentIdentity: getComponentIdentity(context),
+    componentStack: [...context.componentStack],
+    scope: context.consumerScope,
+    parentId: context.inspectionParentId ?? null,
+    nodeId: cell.nodeId,
+    kind: 'element',
+    tag: 'Cell',
+    props: { column: cell.columnKey, title: cell.columnTitle, value: cell.value },
+    componentProps: context.props,
+    locals: context.locals,
+    bindings: {},
+    meta: {
+      iterationKey: cell.rowKey,
+      iterationIndex: cell.rowIndex,
+      tableCell: {
+        rowId: cell.rowId,
+        rowIndex: cell.rowIndex,
+        columnKey: cell.columnKey,
+        columnTitle: cell.columnTitle,
+        columnIndex: cell.columnIndex,
+      },
+    },
+  })
+}
+
 // Регистрирует узлы текста и интерполяции, хотя они не владеют DOM-элементом.
 export function registerSFCInspectionValueNode(
   node: Exclude<RComponentSFC_IR_Node, RComponentSFC_IR_ElementNode>,
