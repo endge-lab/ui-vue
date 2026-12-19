@@ -1,4 +1,4 @@
-import type { ModuleContribution } from '@endge/core'
+import type { ModuleContribution, RuntimeScope } from '@endge/core'
 
 import type {
   SFCVueRenderAdapterKey,
@@ -12,8 +12,12 @@ import {
   Endge,
   ENDGE_SFC_RENDER_ADAPTER_PROTOCOL,
   ENDGE_SFC_RENDER_ADAPTER_PROTOCOL_VERSION,
+  isSharedResourceSelection,
   moduleReferenceKey,
+  moduleResourceAttachment,
   parseModuleRendererSelection,
+  parseModuleResourceSelection,
+  WORKSPACE_MODULE_ATTACHMENT_PREFIX,
   workspaceModuleAttachment,
 } from '@endge/core'
 import { cloneVNode, isVNode } from 'vue'
@@ -71,6 +75,16 @@ export function renderWithSFCAdapter(tag: SFCVueRenderAdapterKey, input: SFCVueR
     return requireSFCAdapterRenderer(tag)(input)
   }
   if (selection != null && selection !== '') {
+    // resource('module:export') assigned in withRenderers: the implementation was
+    // attached to the scope of this component and is released with it.
+    const shared = parseModuleResourceSelection(selection)
+    if (shared) {
+      const entry = resolveSharedRenderer(scope, moduleResourceAttachment(shared), shared, tag)
+      if (!entry) {
+        throw new Error(`Рендерер ${tag} «${shared}» недоступен в текущей композиции.`)
+      }
+      return renderModuleRenderer(entry, input)
+    }
     const named = parseModuleRendererSelection(selection)
     const entry = named && Endge.runtime.modules.resolveAttachment<SFCVueRenderFunction>(
       scope,
@@ -84,6 +98,13 @@ export function renderWithSFCAdapter(tag: SFCVueRenderAdapterKey, input: SFCVueR
     return renderModuleRenderer(entry, input)
   }
   const reference = readWorkspaceRendererReferences()?.[tag]
+  if (reference && isSharedResourceSelection(reference)) {
+    const entry = resolveSharedRenderer(Endge.runtime.workspaceModuleScope, `${WORKSPACE_MODULE_ATTACHMENT_PREFIX}${moduleResourceAttachment(reference.resource)}`, reference.resource, tag)
+    if (!entry) {
+      throw new Error(`Рендерер ${tag} «${reference.resource}» недоступен в рабочем пространстве.`)
+    }
+    return renderModuleRenderer(entry, input)
+  }
   if (reference) {
     const entry = Endge.runtime.modules.resolveAttachment<SFCVueRenderFunction>(
       Endge.runtime.workspaceModuleScope,
@@ -101,4 +122,13 @@ export function renderWithSFCAdapter(tag: SFCVueRenderAdapterKey, input: SFCVueR
     return requireSFCAdapterRenderer(tag)(input)
   }
   return renderModuleRenderer(entry, input)
+}
+
+// Resolves a renderer exported by a shared module resource: the resource names the
+// entrypoint registered by its artifact through registerNamedScopedVueRenderer.
+function resolveSharedRenderer(scope: RuntimeScope | null, attachment: string, reference: string, tag: string): ModuleContribution<SFCVueRenderFunction> | undefined {
+  const entrypoint = Endge.domain.sharedModules.resource(reference)?.resource.entrypoint
+  return entrypoint
+    ? Endge.runtime.modules.resolveAttachment<SFCVueRenderFunction>(scope, attachment, VUE_MODULE_RENDERERS, `${tag}/${entrypoint}`)
+    : undefined
 }

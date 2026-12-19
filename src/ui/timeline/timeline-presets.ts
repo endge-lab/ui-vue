@@ -1,7 +1,7 @@
-import type { ModuleReference, ModuleTimelinePresetDescriptor, ModuleTimelinePresetReference, RuntimeScope, TimelinePresetDefinition, TimelineRecipeLayout, TimelineRecipeTarget } from '@endge/core'
+import type { ModuleReference, ModuleTimelinePresetDescriptor, RuntimeScope, TimelinePresetDefinition, TimelineRecipeLayout, TimelineRecipeTarget, WorkspaceTimelinePresetReference } from '@endge/core'
 import type { TimelineChartHandle, TimelineChartMountConfig } from '@nova-lab/timeline'
 
-import { Endge, timelinePresetManagedPaths, validateTimelinePresetManagedPaths, workspaceModuleAttachment } from '@endge/core'
+import { Endge, isSharedResourceSelection, moduleResourceAttachment, timelinePresetManagedPaths, validateTimelinePresetManagedPaths, WORKSPACE_MODULE_ATTACHMENT_PREFIX, workspaceModuleAttachment } from '@endge/core'
 import { VUE_MODULE_TIMELINE_PRESETS } from '@/services/modules/vue-module'
 
 interface TimelinePresetFieldBase {
@@ -89,22 +89,24 @@ export function resolveTimelinePresetContribution(
   }
   const reference = workspaceTimelinePresets().find(preset => preset.name === name)
   if (reference) {
-    return resolveWorkspaceTimelinePreset(workspaceScope, reference) ?? { value: { descriptor: { name, fields: {} } }, reference }
+    return resolveWorkspaceTimelinePreset(workspaceScope, reference) ?? { value: { descriptor: { name, fields: {} } }, reference: isSharedResourceSelection(reference) ? undefined : reference }
   }
   const global = workspaceOnly ? undefined : presets.get(name)
   return global ? { value: global } : undefined
 }
 
-function workspaceTimelinePresets(): readonly ModuleTimelinePresetReference[] {
+function workspaceTimelinePresets(): readonly WorkspaceTimelinePresetReference[] {
   return Endge.configuration.isResolved && Endge.mode !== 'debugger'
     ? Endge.configuration.current.timelinePresets ?? []
     : []
 }
 
-function resolveWorkspaceTimelinePreset(scope: RuntimeScope | null, reference: ModuleTimelinePresetReference) {
+function resolveWorkspaceTimelinePreset(scope: RuntimeScope | null, reference: WorkspaceTimelinePresetReference) {
   return Endge.runtime.modules.resolveAttachment<TimelinePresetEntry>(
     scope,
-    workspaceModuleAttachment(reference),
+    isSharedResourceSelection(reference)
+      ? `${WORKSPACE_MODULE_ATTACHMENT_PREFIX}${moduleResourceAttachment(reference.resource)}`
+      : workspaceModuleAttachment(reference),
     VUE_MODULE_TIMELINE_PRESETS,
     reference.name,
   )
