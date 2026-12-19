@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SFCVueRenderAdapterProps } from '@/services/render/sfc/sfc-vue-render.type'
-import { Endge, moduleReferenceKey } from '@endge/core'
+import { Endge, isSharedResourceSelection, moduleReferenceKey } from '@endge/core'
 import { computed, defineComponent, Fragment, getCurrentInstance, h, inject, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useCurrentLocale } from '@/reactive/use-current-locale'
 import { useCurrentTimezone } from '@/reactive/use-current-timezone'
@@ -52,7 +52,7 @@ const workspaceModuleKeys = computed(() => {
   }
   const { defaultRenderers, timelinePresets } = Endge.configuration.current
   const references = [...Object.values(defaultRenderers ?? {}), ...timelinePresets ?? []]
-  return [...new Set(references.map(moduleReferenceKey))].sort().join('\n')
+  return [...new Set(references.map(reference => isSharedResourceSelection(reference) ? `resource:${reference.resource}` : moduleReferenceKey(reference)))].sort().join('\n')
 })
 const loadingRenderers = ref(false)
 watch([() => Boolean(props.ir), workspaceModuleKeys], async ([hasIR, keys], _previous, onCleanup) => {

@@ -2,6 +2,7 @@ import type { EndgeBootContext, ModuleArtifactLoader } from '@endge/core'
 import type { VueModuleExports, VueModuleHost } from './vue-module'
 import { Endge, moduleReferenceKey, readEndgeBundle } from '@endge/core'
 import { createVueModuleArtifact } from './vue-module'
+import { createVueSharedResourceLoader } from './vue-shared-resource-loader'
 
 export async function bootVueDelivery(
   input: unknown,
@@ -32,5 +33,9 @@ export async function bootVueDelivery(
       URL.revokeObjectURL(url)
     }
   }
-  await Endge.bootDelivery(container, facets, { ...context, moduleLoader: embedded ? loader : context.moduleLoader })
+  // Shared module resources are embedded with their code; the bundle never calls the live module.
+  const shared = container.delivery?.sharedResources?.length
+    ? createVueSharedResourceLoader({ host, fallback: embedded ? loader : context.moduleLoader })
+    : undefined
+  await Endge.bootDelivery(container, facets, { ...context, moduleLoader: shared ?? (embedded ? loader : context.moduleLoader) })
 }
