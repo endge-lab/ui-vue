@@ -152,7 +152,7 @@ export function readDeclaredTimelineColumns(
   }))
 }
 
-export function readTimelineColumns(input: unknown): TimelineGroupColumnInput[] {
+export function readTimelineColumns(input: unknown, context?: Pick<SFCVueRenderContext, 'host' | 'translate'>): TimelineGroupColumnInput[] {
   if (!Array.isArray(input)) {
     throw new TypeError('Timeline columns должны быть массивом.')
   }
@@ -179,9 +179,12 @@ export function readTimelineColumns(input: unknown): TimelineGroupColumnInput[] 
       const nested = readSFCObjectPath(field, record)
       return nested === record ? undefined : nested
     })
+    const fallback = typeof column.title === 'string' ? column.title : field || column.id
+    const key = typeof column.titleKey === 'string' ? column.titleKey.trim() : ''
+    const title = key ? context?.host?.translate(key, fallback) ?? context?.translate?.(key, fallback) ?? fallback : fallback
     return [{
       id: column.id,
-      title: typeof column.title === 'string' ? column.title : field || column.id,
+      title,
       width: timelinePixels(column.width, 160),
       sortable: column.sortable === true,
       ...(isTimelineRecord(column.presentation) ? { presentation: column.presentation } : {}),
