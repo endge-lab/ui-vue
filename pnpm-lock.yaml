@@ -12,11 +12,11 @@ importers:
         specifier: ^1.14.0
         version: 1.46.0(vue@3.5.38(typescript@6.0.3))
       '@nova-lab/core':
-        specifier: 1.2.2-dev.274
-        version: 1.2.2-dev.274
+        specifier: 1.3.0-dev.392
+        version: 1.3.0-dev.392
       '@nova-lab/timeline':
-        specifier: 2.2.2-dev.65
-        version: 2.2.2-dev.65
+        specifier: 2.3.0-dev.66
+        version: 2.3.0-dev.66
       '@tanstack/vue-table':
         specifier: ^8.21.3
         version: 8.21.3(vue@3.5.38(typescript@6.0.3))
@@ -802,20 +802,17 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@nova-lab/core@1.2.2-dev.274':
-    resolution: {integrity: sha512-gq/xKfwSmaZjjPZHQy+qpZSLdfeiPVmpX/nlu3kjd1dfQN+GN2OoGveD5XmV/pxI03ScFdi2/jZG72+ilOmsFw==}
+  '@nova-lab/core@1.3.0-dev.392':
+    resolution: {integrity: sha512-0su40GYAsV6JGZd7Kplbtoty0M40cvHnpqEjHAdQuHp52XTLNtPOPVnw70qxrHnncDx9/U7P4DkQqcV4V2h/WQ==}
     peerDependencies:
       '@dimforge/rapier3d-compat': 0.21.0
-      '@typedworks/color': '>=1.0.0-beta.2 <2'
       '@typedworks/commands': '>=1.0.0-dev.14 <2 || >=1.1.0-dev.16 <2'
       '@typedworks/history': '>=1.0.0-dev.16 <2 || >=1.1.0-dev.19 <2'
       '@typedworks/json': '>=1.0.0-dev.7 <2'
       '@typedworks/schema': '>=1.0.0-dev.56 <2'
-      '@typedworks/token': '>=1.0.0-dev.2 <2'
+      '@typedworks/token': '>=1.0.0-dev.2 <2 || >=1.0.1-dev.3 <2'
     peerDependenciesMeta:
       '@dimforge/rapier3d-compat':
-        optional: true
-      '@typedworks/color':
         optional: true
       '@typedworks/commands':
         optional: true
@@ -828,8 +825,8 @@ packages:
       '@typedworks/token':
         optional: true
 
-  '@nova-lab/timeline@2.2.2-dev.65':
-    resolution: {integrity: sha512-55fSbLRRtMbOuFs7l4N72OxQ7vm/XB1bl/VUD1gNccH6CaFWY7qk81oizuLyzIyipt68i/QODNT0BizTFYy6JQ==}
+  '@nova-lab/timeline@2.3.0-dev.66':
+    resolution: {integrity: sha512-R04lsklzTgYDHAQ0y624c7H0tvuojZ15YlTg80OwxcTICNgJk6QSdL7zx7dZUq+hJQNMF9AZyXSWPJwgMuyjGQ==}
 
   '@ota-meshi/ast-token-store@0.3.0':
     resolution: {integrity: sha512-XRO0zi2NIUKq2lUk3T1ecFSld1fMWRKE6naRFGkgkdeosx7IslyUKNv5Dcb5PJTja9tHJoFu0v/7yEpAkrkrTg==}
@@ -1122,6 +1119,9 @@ packages:
     resolution: {integrity: sha512-AG8sI+6nfrDvN6ixuHJL9LaJTf3//0V5VITZYW3UOaIuSVexnEzsbMu4LH/JhMfRTxwhUXPnLqkl1DlzkZbRtg==}
     peerDependencies:
       vue: ^2.7.0 || ^3.0.0
+
+  '@typedworks/color@1.0.1-beta.3':
+    resolution: {integrity: sha512-Y6gSbN3bYnqjnIzS6xHgn1Z3ABnuRZmRsiLRD3D7IHO609STSCqJFaiAJFD09JNph2KptODe+BKAjwudUyx2zg==}
 
   '@typedworks/federation@1.0.0-dev.1':
     resolution: {integrity: sha512-h2PrLkQfrLYHOTu4PpYCqlcCkP3n3C0HmgcOUVqe9/ZXE69WiSxRO+v1+Q/PBQIaWRlvcgTFwOstlKIBhDaixg==}
@@ -4233,27 +4233,27 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.1
 
-  '@nova-lab/core@1.2.2-dev.274':
+  '@nova-lab/core@1.3.0-dev.392':
     dependencies:
       '@endge/utils': 1.0.0-dev.9
       '@raphy-js/raph': 1.0.1-dev.55
+      '@typedworks/color': 1.0.1-beta.3
       '@typedworks/geometry': 1.0.0-dev.5
       class-transformer: 0.5.1
       earcut: 3.2.3
       gl-matrix: 3.4.4
       rbush: 4.0.1
 
-  '@nova-lab/timeline@2.2.2-dev.65':
+  '@nova-lab/timeline@2.3.0-dev.66':
     dependencies:
       '@endge/utils': 1.0.0-dev.9
-      '@nova-lab/core': 1.2.2-dev.274
+      '@nova-lab/core': 1.3.0-dev.392
       date-fns: 2.30.0
       fenwick-tree: 0.0.0
       gl-matrix: 3.4.4
       interval-tree-type: 1.0.1
     transitivePeerDependencies:
       - '@dimforge/rapier3d-compat'
-      - '@typedworks/color'
       - '@typedworks/commands'
       - '@typedworks/history'
       - '@typedworks/json'
@@ -4478,6 +4478,8 @@ snapshots:
     dependencies:
       '@tanstack/virtual-core': 3.17.11
       vue: 3.5.38(typescript@6.0.3)
+
+  '@typedworks/color@1.0.1-beta.3': {}
 
   '@typedworks/federation@1.0.0-dev.1': {}
 

@@ -532,6 +532,12 @@ let appliedTooltipRuntime: {
 let presetConfig: Partial<TimelineChartMountConfig> = {}
 let inferredRange: ReturnType<typeof inferTimelineRange>
 let appliedTheme: string | undefined
+// Literal titles are independent of the current translation catalogue.
+const columnLocale = computed(() => Array.isArray(props.input.columns)
+  && props.input.columns.some(column => isTimelineRecord(column) && typeof column.titleKey === 'string')
+  ? recipeContext.value?.context.locale
+  : undefined)
+let appliedColumnLocale: string | null | undefined
 let columnSource: unknown
 let authoredColumns: ReturnType<typeof readTimelineColumns> | undefined
 const blankColumnLabel = () => ''
@@ -638,8 +644,9 @@ function configuration(base: Partial<TimelineChartMountConfig>) {
     options.groups = { ...options.groups, columns: sourceColumns.value }
   }
   else if (!columnsLocked && props.input.columns != null) {
-    if (!authoredColumns || !sameValue(columnSource, props.input.columns)) {
-      authoredColumns = readTimelineColumns(props.input.columns)
+    if (!authoredColumns || appliedColumnLocale !== columnLocale.value || !sameValue(columnSource, props.input.columns)) {
+      authoredColumns = readTimelineColumns(props.input.columns, recipeContext.value)
+      appliedColumnLocale = columnLocale.value
       columnSource = props.input.columns
     }
     options.groups = { ...options.groups, columns: authoredColumns }
@@ -1554,6 +1561,7 @@ watch([
   previewTimeScaleLevels,
   () => previewInteraction?.value,
   columnTimezone,
+  columnLocale,
   declaredColumns,
   recipeTimezone,
   () => observePreview || columnNodes.value.length || recipeExpressions.value.length
